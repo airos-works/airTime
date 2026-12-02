@@ -70,12 +70,29 @@ const HardwareDecoderKind kKinds[] = {
 	// pictures, scaled by the GPU: on a Gemini Lake Yoga 11e reading a 4K
 	// picture back and scaling it took 33 + 17 ms of a 41.7 ms frame.
 	// An older add-on gives full-size ones, which airTime takes as they come.
+	// H.264 fields come as frames of two woven fields (VA-API decodes both
+	// fields of a frame into one surface), which airTime deinterlaces.
 	{"amduvd", "AMD UVD", {{AV_CODEC_ID_H264, 4096, 4096, 8},
-		{AV_CODEC_ID_NONE, 0, 0, 0}}, 16, false, 0, true},
+		{AV_CODEC_ID_NONE, 0, 0, 0}}, 16, false, 0, true, 1920},
 	// The same addon exposes Main/Main 10 at index 1, retaining P010
 	// precision for ten-bit scaling and tone mapping in the player.
 	{"amduvd", "AMD UVD", {{AV_CODEC_ID_HEVC, 4096, 4096, 10},
 		{AV_CODEC_ID_NONE, 0, 0, 0}}, 0, false, 1, true},
+	// VP9 (profiles 0 and 2) at index 2 and AV1 (Main) at index 3: Intel
+	// GPUs from Tiger Lake on (iHD) decode both up to 8K, AMD ones VP9 from
+	// VCN 1 and AV1 from VCN 3; an older GPU refuses at Setup() or the first
+	// picture and airTime decodes in software.
+	{"amduvd", "AMD UVD", {{AV_CODEC_ID_VP9, 8192, 8192, 10},
+		{AV_CODEC_ID_NONE, 0, 0, 0}}, 0, false, 2, true},
+	{"amduvd", "AMD UVD", {{AV_CODEC_ID_AV1, 8192, 8192, 10},
+		{AV_CODEC_ID_NONE, 0, 0, 0}}, 0, false, 3, true},
+	// MPEG-2 (fields woven, as with H.264) at index 4 and VC-1 at index 5,
+	// in add-ons since December 2026; an older one makes no decoder there
+	// and airTime decodes in software.
+	{"amduvd", "AMD UVD", {{AV_CODEC_ID_MPEG2VIDEO, 1920, 1088, 8},
+		{AV_CODEC_ID_NONE, 0, 0, 0}}, 0, false, 4, true, 1920},
+	{"amduvd", "AMD UVD", {{AV_CODEC_ID_VC1, 1920, 1088, 8},
+		{AV_CODEC_ID_NONE, 0, 0, 0}}, 0, false, 5, true},
 	// The NVDEC add-on of this fork: eight bit 4:2:0 progressive H.264, and
 	// HEVC Main and Main 10 (which the add-on does not offer the Media Kit:
 	// it is only asked here, where a refusal falls back to libavcodec).
