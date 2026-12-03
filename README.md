@@ -86,6 +86,12 @@ Install with `pkgman install <file>`, or copy the file into `/boot/system/packag
     fan, and once its throttling reaches the lowest speeds (level 8) the
     film comes off the network too slowly and plays at about 21. Before,
     the same film showed about 8 a second.
+  * **M1 iMac** — H.264 (progressive, eight bit, 4:2:0) up to 4096 wide and
+    high on the M1's video decoder (the `00_apple_avd` add-on of the air/OS
+    tree, with its `apple_avd` driver), as I420. 1080p30 and 2160p30 films
+    play at 30 pictures a second with none dropped; airTime's own threads
+    use about 40 % of the processor time they need in software (top, 10 s:
+    0.73 against 2.04 s at 1080p, 1.02 against 2.61 s at 2160p).
 
   The Movie Inspector (⌘I) says which decoder is in use and, when it is the
   processor, why the hardware was not used.
@@ -259,6 +265,10 @@ branch `airtime-decoders`:
   `tools/rock5-itx/build-mpp-addon-arm64.sh` builds the fixed one. The
   driver lives in `/boot/system/non-packaged/add-ons/kernel/drivers/video`
   and needs a restart to change.
+
+* **M1 iMac**: the `apple_avd` driver and the `00_apple_avd` add-on of the
+  air/OS tree (branch `apple-hwtest` from `64b7a01695`; on by default from
+  then, "enable false" in the driver's settings switches it off).
 
 Without them, everything plays in software.
 
