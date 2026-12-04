@@ -140,15 +140,16 @@ const HardwareDecoderKind kKinds[] = {
 		{AV_CODEC_ID_HEVC, 4096, 2304, 10}, {AV_CODEC_ID_NONE, 0, 0, 0}}, 0,
 		false, 1, true},
 	// The video decoder (AVD) of Apple's M1 (the 00_apple_avd add-on of the
-	// air/OS tree, M1 iMac): progressive 4:2:0 H.264 and HEVC Main, eight
-	// bit, up to 4096 wide and high, as I420 and NV12. Decoder 1 refuses
-	// what it does not decode rather than going on in software (HEVC Main
-	// 10 too, for now). An image whose apple_avd driver is off has the
-	// add-on but no device: Setup() refuses and airTime decodes in
-	// software. An add-on of before HEVC refuses HEVC the same way.
+	// air/OS tree, M1 iMac): progressive 4:2:0 H.264 (eight bit), HEVC Main
+	// and Main 10, and VP9 profiles 0 and 2, up to 4096 wide and high, as
+	// I420 and NV12, and P010 for ten bits. Decoder 1 refuses what it does
+	// not decode rather than going on in software. An image whose apple_avd
+	// driver is off has the add-on but no device: Setup() refuses and
+	// airTime decodes in software. An older add-on refuses Main 10 and VP9
+	// (at Setup() or the first picture) the same way.
 	{"00_apple_avd", "Apple M1 video decoder",
-		{{AV_CODEC_ID_H264, 4096, 4096, 8}, {AV_CODEC_ID_HEVC, 4096, 4096, 8},
-			{AV_CODEC_ID_NONE, 0, 0, 0}}, 0,
+		{{AV_CODEC_ID_H264, 4096, 4096, 8}, {AV_CODEC_ID_HEVC, 4096, 4096, 10},
+			{AV_CODEC_ID_VP9, 4096, 4096, 10}, {AV_CODEC_ID_NONE, 0, 0, 0}}, 0,
 		false, 1},
 	// The Qualcomm SC8280XP's Iris video codec (the 00_qcom_video add-on of the
 	// air/OS tree, Radxa Dragon Q8B): eight bit 4:2:0 H.264, HEVC Main and
