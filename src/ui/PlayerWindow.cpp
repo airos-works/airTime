@@ -5,11 +5,7 @@
 
 
 #include "PlayerWindow.h"
-#if __has_include(<MobileKit.h>)
-#include <MobileKit.h>
-#else
 #include "compat/MobileKit.h"
-#endif
 
 
 #include <atomic>
