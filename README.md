@@ -11,14 +11,14 @@ decoding on the graphics hardware where it can.
 <!-- airos-ci:latest-builds:start -->
 ## Latest builds
 
-Built automatically by air/OS CI from commit `6cf9359` on 2026-12-13 ([all files](https://github.com/airos-works/airTime/releases/tag/latest)).
+Built automatically by air/OS CI from commit `4279515` on 2026-12-13 ([all files](https://github.com/airos-works/airTime/releases/tag/latest)).
 
 | Architecture | Package |
 |---|---|
-| arm64 | [airtime-1.0.0-44-arm64.hpkg](https://github.com/airos-works/airTime/releases/download/latest/airtime-1.0.0-44-arm64.hpkg) |
-| x86_64 | [airtime-1.0.0-44-x86_64.hpkg](https://github.com/airos-works/airTime/releases/download/latest/airtime-1.0.0-44-x86_64.hpkg) |
+| arm64 | [airtime-1.0.0-45-arm64.hpkg](https://github.com/airos-works/airTime/releases/download/latest/airtime-1.0.0-45-arm64.hpkg) |
+| x86_64 | [airtime-1.0.0-45-x86_64.hpkg](https://github.com/airos-works/airTime/releases/download/latest/airtime-1.0.0-45-x86_64.hpkg) |
 
-Install with `pkgman install <file>`, or copy the file into `/boot/system/packages`. Haiku SDK: x86_64 hrev60207-3555-g7222a91663, arm64 hrev60207-3555-g7222a91663.
+Install with `pkgman install <file>`, or copy the file into `/boot/system/packages`. Haiku SDK: x86_64 hrev60207-3572-g0b3e554d54, arm64 hrev60207-3572-g0b3e554d54.
 <!-- airos-ci:latest-builds:end -->
 
 ## What it does
