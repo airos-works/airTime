@@ -119,11 +119,12 @@ AudioDecoder::SetSpeed(double speed)
 
 
 void
-AudioDecoder::SetTrim(int serial, bigtime_t time)
+AudioDecoder::SetTrim(int serial, bigtime_t time, bigtime_t delay)
 {
 	std::lock_guard<std::mutex> lock(fStateLock);
 	fTrimSerial = serial;
 	fTrimTime = time;
+	fTrimDelay = delay;
 }
 
 
@@ -174,6 +175,7 @@ AudioDecoder::Run()
 			// when the file was just opened, or the target of an accurate
 			// seek. After any other seek it starts wherever it starts.
 			std::lock_guard<std::mutex> lock(fStateLock);
+			fDelay = fTrimSerial == serial ? fTrimDelay : 0;
 			if (fTrimSerial == serial && fTrimTime != INT64_MIN)
 				fGapStart = fTrimTime;
 			else
@@ -267,13 +269,17 @@ AudioDecoder::_HandleFrame(AVFrame* frame)
 	if (timestamp == AV_NOPTS_VALUE)
 		timestamp = frame->pts;
 	bigtime_t pts = timestamp != AV_NOPTS_VALUE
-		? to_micros(timestamp, fStream->time_base) - fStartTime : fNextPts;
+		? to_micros(timestamp, fStream->time_base) - fStartTime + fDelay : fNextPts;
 	if (pts == kNoTime)
-		pts = 0;
+		pts = fDelay;
 	bigtime_t frameDuration = (bigtime_t)frame->nb_samples * 1000000
 		/ frame->sample_rate;
 	bigtime_t expected = fNextPts != kNoTime ? fNextPts : fGapStart;
 	fNextPts = pts + frameDuration;
+	// A gap entirely before an accurate seek should not insert silence
+	// on the new timeline.
+	if (fGapStart != kNoTime && expected < fGapStart)
+		expected = fGapStart;
 	if (expected != kNoTime && pts - expected > kMinimumGap
 		&& pts - expected <= kMaximumGap) {
 		TRACE("airTime: %.3f s without sound at %.3f\n",

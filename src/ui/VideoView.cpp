@@ -169,6 +169,21 @@ VideoView::ShowMessage(const char* text)
 
 
 void
+VideoView::ExpireMessage(bigtime_t now)
+{
+	// A paused picture will not be replaced by a new frame on its own.
+	{
+		std::lock_guard<std::mutex> lock(fMessageLock);
+		if (fMessageUntil == 0 || now < fMessageUntil)
+			return;
+		fMessageUntil = 0;
+		fMessage = "";
+	}
+	Refresh();
+}
+
+
+void
 VideoView::SetSkipButton(const char* label)
 {
 	BString text(label);
@@ -851,6 +866,12 @@ VideoView::_DrawEmpty(BRect updateRect)
 void
 VideoView::_DrawAudioOnly(BRect updateRect)
 {
+	BString detail(fDetail);
+	{
+		std::lock_guard<std::mutex> lock(fMessageLock);
+		if (system_time() < fMessageUntil)
+			detail = fMessage;
+	}
 	BRect bounds = Bounds();
 	if (fFullScreen) {
 		// The mobile view: the title and artist in the middle of the dark,
@@ -863,7 +884,6 @@ VideoView::_DrawAudioOnly(BRect updateRect)
 		font.TruncateString(&title, B_TRUNCATE_END, bounds.Width() - 48);
 		BFont small(be_plain_font);
 		small.SetSize(roundf(font.Size() * 0.7f));
-		BString detail(fDetail);
 		small.TruncateString(&detail, B_TRUNCATE_END, bounds.Width() - 48);
 		float center = (bounds.left + bounds.right) / 2;
 		float middle = roundf((bounds.top + bounds.bottom) / 2);
@@ -902,7 +922,6 @@ VideoView::_DrawAudioOnly(BRect updateRect)
 	BFont small(be_plain_font);
 	small.SetSize(12);
 	SetFont(&small);
-	BString detail(fDetail);
 	small.TruncateString(&detail, B_TRUNCATE_END, panel.Width() - 24);
 	SetHighColor(look::lcd_dim_text_color());
 	DrawString(detail.String(), BPoint(panel.left + 12, baseline + 20));
@@ -1100,6 +1119,30 @@ VideoView::KeyDown(const char* bytes, int32 count)
 			fTarget.SendMessage(&message);
 			return;
 		}
+		case 'p':
+		case 'P':
+			_Post(shift ? kMsgEditFrame : kMsgSaveFrame);
+			return;
+		case 'b':
+		case 'B':
+			_Post(shift ? kMsgClearLoop : kMsgMarkLoop);
+			return;
+		case 'g':
+		case 'G':
+			_Post(kMsgAudioEarlier);
+			return;
+		case 'h':
+		case 'H':
+			_Post(kMsgAudioLater);
+			return;
+		case 'v':
+		case 'V':
+			_Post(kMsgSubtitleEarlier);
+			return;
+		case 'n':
+		case 'N':
+			_Post(kMsgSubtitleLater);
+			return;
 		case 'i':
 		case 'I':
 			_Post(kMsgShowInspector);

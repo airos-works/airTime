@@ -11,6 +11,7 @@
 #include <Messenger.h>
 
 #include "Player.h"
+#include "PlaybackHistory.h"
 #include "SkipSegments.h"
 
 
@@ -28,6 +29,7 @@ class FrameView;
 class HudButton;
 class TopBar;
 class VideoView;
+class SeekPreview;
 
 
 class PlayerWindow : public BDirectWindow {
@@ -61,6 +63,11 @@ public:
 
 private:
 			void				_BuildMenus();
+			void				_RememberPlayback();
+			void				_ChangeDelay(uint32 what);
+			void				_MarkLoop(bool clear);
+			void				_SaveFrame(bool edit);
+			BMenu*				_DelayMenu(bool audio);
 			void				_UpdateMenus();
 			void				_BuildTrackMenus();
 			void				_BuildRecentMenu();
@@ -110,6 +117,11 @@ private:
 
 			Player*				fPlayer;
 			entry_ref			fRef;
+			PlaybackHistory		fHistory;
+			PlaybackMemory		fMemory;
+			LoopRange			fLoopRange;
+			SeekPreview*		fPreview;
+			std::thread			fExportThread;
 			bool				fHasFile;
 			bigtime_t			fSeekOnOpen;
 

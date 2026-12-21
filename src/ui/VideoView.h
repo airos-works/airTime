@@ -40,6 +40,7 @@ public:
 									const char* detail);
 			void				SetSubtitleScale(float scale);
 			void				ShowMessage(const char* text);
+			void				ExpireMessage(bigtime_t now);
 			// A button over the picture's bottom right corner ("Skip
 			// Intro"); clicking it sends kMsgSkipSegment. NULL or "" hides it.
 			void				SetSkipButton(const char* label);

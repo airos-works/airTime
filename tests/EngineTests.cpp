@@ -21,6 +21,8 @@
 
 #include "Bitstream.h"
 #include "Languages.h"
+#include "Playback.h"
+#include "StillReader.h"
 #include "SkipSegments.h"
 #include "Subtitles.h"
 #include "Tracks.h"
@@ -677,11 +679,66 @@ test_skip_segments()
 }
 
 
+static void
+test_playback(const char* media)
+{
+	PlaybackMemory memory{0, 6000000, -11000000};
+	memory.Clamp();
+	CHECK(memory.audio == 5000000);
+	CHECK(memory.subtitles == -10000000);
+	CHECK(PlaybackMemory::Resume(12000000, 60000000, false) == 12000000);
+	CHECK(PlaybackMemory::Resume(12000000, 60000000, true) == 0);
+	CHECK(PlaybackMemory::Resume(12000000, 0, false) == 0);
+	CHECK(PlaybackMemory::Resume(59700000, 60000000, false) == 0);
+	CHECK(PlaybackMemory::Resume(1500000, 5000000, false) == 1500000);
+	LoopRange range;
+	CHECK(!range.Active());
+	CHECK(range.Mark(5000000) && !range.Active());
+	CHECK(!range.Mark(4000000) && range.start == 5000000);
+	CHECK(!range.Mark(5000000) && !range.Active());
+	CHECK(range.Mark(6000000) && range.Active());
+	CHECK(range.Mark(6000000) && !range.Active() && range.start < 0);
+
+	if (media == NULL)
+		return;
+	std::string path = std::string(media) + "/multi.mkv";
+	AVFormatContext* playing = NULL;
+	if (avformat_open_input(&playing, path.c_str(), NULL, NULL) < 0) {
+		printf("  (no multi.mkv: still reader skipped)\n");
+		return;
+	}
+	int stream = av_find_best_stream(playing, AVMEDIA_TYPE_VIDEO, -1, -1, NULL, 0);
+	int64 before = avio_tell(playing->pb);
+	StillReader reader;
+	bool cancel = false;
+	bool opened = reader.Open(path.c_str(), stream, [&] { return cancel; });
+	CHECK(opened);
+	if (opened) {
+		bigtime_t first = -1;
+		auto picture = reader.Read(6500000, [&](const VideoFramePtr& key) {
+			first = key->pts;
+			return true;
+		});
+		CHECK(first >= 0 && first < 6500000);
+		CHECK(picture && picture->pts == 6500000);
+		CHECK(picture && picture->frame->width == 1920 && picture->frame->height == 1080);
+		CHECK(!reader.Read(2500000, [](const VideoFramePtr&) { return false; }));
+		auto earlier = reader.Read(2500000);
+		CHECK(earlier && earlier->pts == 2500000);
+		CHECK(avio_tell(playing->pb) == before);
+		cancel = true;
+		CHECK(!reader.Read(3000000));
+	}
+	avformat_close_input(&playing);
+}
+
+
 int
 main()
 {
 	printf("airTime engine tests\n");
 	test_time();
+	test_playback(getenv("AIRTIME_TEST_MEDIA"));
 	test_skip_segments();
 	test_languages();
 	test_ass();

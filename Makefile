@@ -45,7 +45,8 @@ QUICKLOOK_CPPFLAGS ?=
 QUICKLOOK_LDFLAGS ?=
 QUICKLOOK ?= $(if $(wildcard $(HAIKU_HEADERS)/os/add-ons/quick_look/QuickLook.h),1,)
 QUICKLOOK_UI_SRC = $(filter-out src/ui/PlayerWindow.cpp src/ui/GoToTimeWindow.cpp \
-	src/ui/InspectorWindow.cpp src/ui/DirectRescue.cpp src/ui/TopBar.cpp,\
+	src/ui/InspectorWindow.cpp src/ui/DirectRescue.cpp src/ui/TopBar.cpp \
+	src/ui/SeekPreview.cpp,\
 	$(wildcard src/ui/*.cpp))
 QUICKLOOK_SRC = $(ENGINE_SRC) $(QUICKLOOK_UI_SRC) src/Settings.cpp \
 	src/quicklook/QuickLookAddOn.cpp
@@ -95,7 +96,7 @@ HOST_FFMPEG_CFLAGS ?= $(shell pkg-config --cflags libavformat libavcodec libavut
 HOST_FFMPEG_LIBS ?= $(shell pkg-config --libs libavformat libavcodec libavutil libswscale 2>/dev/null \
 	|| echo -l:libavformat.so.60 -l:libavcodec.so.60 -l:libavutil.so.58 -l:libswscale.so.7)
 TEST_SRC = tests/EngineTests.cpp src/engine/Tracks.cpp src/engine/Languages.cpp \
-	src/engine/SkipSegments.cpp \
+	src/engine/SkipSegments.cpp src/engine/StillReader.cpp \
 	src/engine/Bitstream.cpp src/engine/Subtitles.cpp src/ui/YuvScaler.cpp
 $(HOST_BUILD)/engine_tests: $(TEST_SRC) $(wildcard tests/host/*.h) $(wildcard src/engine/*.h) \
 		src/ui/YuvScaler.h

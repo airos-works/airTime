@@ -184,10 +184,15 @@ Player::~Player()
 
 
 status_t
-Player::Open(const char* path, BString* error)
+Player::Open(const char* path, BString* error, const PlaybackMemory& initial)
 {
 	Close();
 	fPath = path;
+	fLoopRange = LoopRange();
+	fLoopPreroll = false;
+	fAudioDelay = initial.audio;
+	fSubtitleDelay = initial.subtitles;
+	fSeekRequested = fPositionPending = fPrerollRequested = false;
 
 	int result = avformat_open_input(&fFormat, path, NULL, NULL);
 	if (result < 0) {
@@ -403,6 +408,7 @@ Player::Close()
 	fAudioTracks.clear();
 	fChapters.clear();
 	fCoverFrame.reset();
+	fDisplayedFrame.reset();
 	fFrames.Flush();
 	fVideoQueue.Flush();
 	fAudioQueue.Flush();
@@ -425,6 +431,10 @@ Player::_StartThreads()
 	fVideoQueue.Restart();
 	fAudioQueue.Restart();
 	fFrames.Restart();
+	// Restore offsets before any samples reach the device. Opening a movie
+	// with saved delays should not require a separate seek to zero.
+	if (fAudioDecoder != NULL && fAudioDelay != 0)
+		fAudioDecoder->SetTrim(fAudioQueue.Serial(), 0, fAudioDelay);
 	if (fAudioOutput != NULL)
 		fAudioOutput->Flush(fAudioQueue.Serial());
 	fSerialStarted = system_time();
@@ -518,7 +528,7 @@ Player::_UpdateClocksLocked()
 	fAudioClock.SetPaused(!running);
 	fExternalClock.SetPaused(!running);
 	if (fAudioOutput != NULL)
-		fAudioOutput->SetPaused(!running);
+		fAudioOutput->SetPaused(!running || fLoopPreroll);
 	if (fAudioDecoder != NULL)
 		fAudioDecoder->SetSpeed(speed);
 	fWakeUp.notify_all();
@@ -534,8 +544,8 @@ Player::Play()
 		if (fFormat == NULL)
 			return;
 		if (fEnded && !fScanning) {
-			// Playing from the end starts again from the beginning.
-			_RequestSeekLocked(0, true, 0);
+			// Restart at A if the user set B at the end of the movie.
+			_RequestSeekLocked(fLoopRange.Active() ? fLoopRange.start : 0, true, 0);
 		}
 		if (fScanning) {
 			fScanning = false;
@@ -677,7 +687,25 @@ Player::_RequestSeekLocked(bigtime_t time, bool accurate, int direction)
 	fSeekRequestedAt = system_time();
 	fSeekFromVideoSerial = fVideoQueue.Serial();
 	fSeekFromAudioSerial = fAudioQueue.Serial();
+	// A can be many frames after a key frame. If sound starts immediately
+	// the clock can pass the entire selection before we see its first picture.
+	bool preroll = accurate && fLoopRange.Active() && time == fLoopRange.start
+		&& fVideoStream >= 0 && fAudioDecoder != NULL;
+	if (preroll != fLoopPreroll && fAudioOutput != NULL)
+		fAudioOutput->SetPaused(preroll || !fPlaying || fScanning);
+	fLoopPreroll = preroll;
 	fWakeUp.notify_all();
+}
+
+
+void
+Player::_EndLoopPrerollLocked()
+{
+	TRACE("airTime: loop ready after %.0f ms\n",
+		(system_time() - fSeekRequestedAt) / 1000.0);
+	fLoopPreroll = false;
+	if (fAudioOutput != NULL)
+		fAudioOutput->SetPaused(!fPlaying || fScanning);
 }
 
 
@@ -772,6 +800,39 @@ Player::SetLooping(bool loop)
 {
 	std::lock_guard<std::mutex> lock(fLock);
 	fLooping = loop;
+}
+
+
+void
+Player::SetLoopRange(LoopRange range)
+{
+	std::lock_guard<std::mutex> lock(fLock);
+	fLoopRange = range;
+}
+
+
+void
+Player::SetAudioDelay(bigtime_t delay)
+{
+	// The output already holds decoded samples. Start a fresh queue serial
+	// at the same media position, filling or trimming the start as needed.
+	bigtime_t at = Position();
+	std::lock_guard<std::mutex> lock(fLock);
+	if (fAudioDelay == delay || fAudioDecoder == NULL || fVideoStream < 0)
+		return;
+	fAudioDelay = delay;
+	if (!fScanning && !fEnded) {
+		_RequestSeekLocked(at, true, 0);
+		fShowNextFrame = true;
+	}
+}
+
+
+void
+Player::SetSubtitleDelay(bigtime_t delay)
+{
+	fSubtitleDelay = delay;
+	_RequestSubtitlePreroll(Position());
 }
 
 
@@ -964,6 +1025,7 @@ Player::CaptionsEnabled()
 std::vector<SubtitleEventPtr>
 Player::ActiveSubtitles(bigtime_t time)
 {
+	time -= fSubtitleDelay.load();
 	std::vector<SubtitleEventPtr> events;
 	SubtitleTrack* track = NULL;
 	{
@@ -1304,15 +1366,22 @@ Player::_QueuesFull()
 	if (fVideoQueue.Bytes() + fAudioQueue.Bytes() > kMaxQueuedBytes)
 		return true;
 	bool scanning;
+	bigtime_t ahead = 0;
 	{
 		std::lock_guard<std::mutex> lock(fLock);
 		scanning = fScanning;
+		// Advanced embedded cues must arrive before their pictures. Sidecar
+		// tracks are already in memory and need no extra buffering.
+		if (fCaptionsEnabled || (fSubtitleSelected >= 0
+				&& fSubtitles[fSubtitleSelected].decoder != NULL))
+			ahead = std::max<bigtime_t>(0, -fSubtitleDelay.load());
 	}
 	bool videoEnough = fVideoStream < 0;
 	if (!videoEnough) {
 		int count = fVideoQueue.Count();
 		videoEnough = scanning ? count >= 2
-			: count >= 30 && (fVideoQueue.Duration() >= 1500000 || count >= 150);
+			: count >= 30 && (fVideoQueue.Duration() >= 1500000 + ahead
+				|| count >= 150 + ahead / 10000);
 	}
 	bool audioEnough = fAudioStream < 0 || scanning;
 	if (!audioEnough) {
@@ -1329,16 +1398,21 @@ Player::_PerformSeek()
 {
 	bigtime_t target;
 	bool accurate;
+	bigtime_t audioDelay;
 	int direction;
 	{
 		std::lock_guard<std::mutex> lock(fLock);
 		target = fSeekTarget;
 		accurate = fSeekAccurate;
+		audioDelay = fAudioDelay;
 		direction = fSeekDirection;
 		fSeekRequested = false;
 	}
 
-	int64 timestamp = target + fStartTime;
+	// Delayed audio heard at the target comes from earlier in the file.
+	bigtime_t from = accurate && audioDelay > 0
+		? std::max<bigtime_t>(0, target - audioDelay) : target;
+	int64 timestamp = from + fStartTime;
 	int result;
 	if (direction > 0) {
 		result = avformat_seek_file(fFormat, -1, timestamp, timestamp,
@@ -1374,7 +1448,8 @@ Player::_PerformSeek()
 		fVideoFinishedSerial = -1;
 		fSerialStarted = system_time();
 		if (fAudioDecoder != NULL)
-			fAudioDecoder->SetTrim(audioSerial, accurate ? target : INT64_MIN);
+			fAudioDecoder->SetTrim(audioSerial, accurate ? target : INT64_MIN,
+				audioDelay);
 	}
 	if (fAudioOutput != NULL)
 		fAudioOutput->Flush(audioSerial);
@@ -1957,6 +2032,14 @@ Player::_MasterClock(bool* valid)
 }
 
 
+VideoFramePtr
+Player::DisplayedFrame()
+{
+	std::lock_guard<std::mutex> lock(fLock);
+	return fDisplayedFrame;
+}
+
+
 bool
 Player::_Show(const VideoFramePtr& frame)
 {
@@ -1972,6 +2055,7 @@ Player::_Show(const VideoFramePtr& frame)
 	fFramesShown++;
 	bigtime_t now = system_time();
 	std::lock_guard<std::mutex> lock(fLock);
+	fDisplayedFrame = frame;
 	fRateWindowFrames++;
 	if (fRateWindowStart == 0)
 		fRateWindowStart = now;
@@ -2087,6 +2171,10 @@ Player::_PresentLoop()
 			playing = fPlaying;
 			scanning = fScanning;
 			showNext = fShowNextFrame;
+			if (playing && !scanning && !fPositionPending && fLoopRange.Active()
+				&& _MasterClockPosition() >= fLoopRange.end) {
+				_RequestSeekLocked(fLoopRange.start, true, 0);
+			}
 		}
 		if (scanning && _ScanStep())
 			_Notify(kMsgPlayerStateChanged);
@@ -2128,6 +2216,15 @@ Player::_PresentLoop()
 
 		VideoFramePtr frame = fFrames.Peek();
 		if (frame.get() == NULL) {
+			{
+				// Bound the wait if the video is damaged or ends before the sound.
+				std::lock_guard<std::mutex> lock(fLock);
+				if (fLoopPreroll && !fSeekRequested
+					&& (fVideoFinishedSerial == fVideoQueue.Serial()
+						|| system_time() - fSeekRequestedAt > 2000000)) {
+					_EndLoopPrerollLocked();
+				}
+			}
 			if (playing && !scanning && _MediaEnded()) {
 				_HandleEnd();
 				continue;
@@ -2145,6 +2242,9 @@ Player::_PresentLoop()
 			std::lock_guard<std::mutex> lock(fLock);
 			beforeSeek = fPositionPending && !fScanning
 				&& frame->serial <= fSeekFromVideoSerial;
+			// An old picture may still be queued while the reader flushes.
+			if (fLoopPreroll && frame->serial > fSeekFromVideoSerial)
+				_EndLoopPrerollLocked();
 		}
 		if (beforeSeek) {
 			// The reader has not got to the seek yet; what is queued is from
@@ -2293,7 +2393,7 @@ void
 Player::_RequestSubtitlePreroll(bigtime_t time)
 {
 	std::lock_guard<std::mutex> lock(fPrerollLock);
-	fPrerollTarget = time;
+	fPrerollTarget = time - fSubtitleDelay.load();
 	fPrerollRequested = true;
 	fPrerollWake.notify_all();
 }
@@ -2414,6 +2514,8 @@ Player::_HandleEnd()
 		std::lock_guard<std::mutex> lock(fLock);
 		if (fEnded || fSeekRequested) {
 			// Already handled, or something new is on its way.
+		} else if (fLoopRange.Active()) {
+			_RequestSeekLocked(fLoopRange.start, true, 0);
 		} else if (fLooping) {
 			_RequestSeekLocked(0, true, 0);
 		} else {

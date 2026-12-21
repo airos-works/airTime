@@ -61,7 +61,7 @@ if [[ ${1:-} == tests ]]; then
 	LINK=(-L"$FARM/lib" -Wl,-rpath-link,"$FFMPEG/lib" -lavformat -lavcodec
 		-lswscale -lavutil -lbe)
 	$CXX "${TESTFLAGS[@]}" -o "$BUILD/engine_tests" "$ROOT/tests/EngineTests.cpp" \
-		"$ROOT"/src/engine/{Tracks,Languages,Bitstream,Subtitles}.cpp \
+		"$ROOT"/src/engine/{Tracks,Languages,Bitstream,Subtitles,StillReader,SkipSegments}.cpp \
 		"$ROOT/src/ui/YuvScaler.cpp" "${LINK[@]}"
 	$CXX "${TESTFLAGS[@]}" -o "$BUILD/renderer_tests" \
 		"$ROOT/tests/RendererTests.cpp" "$ROOT/src/ui/FrameRenderer.cpp" \

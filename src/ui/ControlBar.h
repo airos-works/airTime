@@ -13,6 +13,7 @@
 #include <View.h>
 
 #include "Look.h"
+#include "Playback.h"
 
 
 namespace airtime {
@@ -34,6 +35,7 @@ public:
 			void				SetPosition(bigtime_t position,
 									bigtime_t duration);
 			void				SetPlaying(bool playing);
+			void				SetLoopRange(LoopRange range);
 			void				SetRate(double rate, bool scanning);
 			void				SetVolume(float volume, bool muted);
 			void				SetChapters(
@@ -82,6 +84,7 @@ private:
 			void				_DrawButton(part which, glyph_kind glyph,
 									bool prominent);
 			void				_DrawTimeline();
+			void				_Preview(float x, bool show);
 			void				_DrawVolume();
 			void				_DrawLCD();
 			float				_TimelineX(bigtime_t time) const;
@@ -95,6 +98,7 @@ private:
 			bool				fHasMedia;
 			bool				fHasVideo;
 			bool				fHasAudio;
+			LoopRange			fLoopRange;
 			bigtime_t			fPosition;
 			bigtime_t			fDuration;
 			float				fDrawnX;

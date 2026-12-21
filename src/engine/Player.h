@@ -21,6 +21,7 @@
 #include "Bitstream.h"
 #include "Clock.h"
 #include "PacketQueue.h"
+#include "Playback.h"
 #include "SkipSegments.h"
 #include "Subtitles.h"
 #include "Tracks.h"
@@ -86,7 +87,8 @@ public:
 			void				SetTarget(const BMessenger& target)
 									{ fTarget = target; }
 
-			status_t			Open(const char* path, BString* error);
+			status_t			Open(const char* path, BString* error,
+									const PlaybackMemory& initial = {});
 			void				Close();
 			bool				IsOpen() const { return fFormat != NULL; }
 
@@ -106,6 +108,9 @@ public:
 			bigtime_t			Duration() const { return fDuration; }
 			bool				AtEnd();
 			void				SetLooping(bool loop);
+			void				SetLoopRange(LoopRange range);
+			void				SetAudioDelay(bigtime_t delay);
+			void				SetSubtitleDelay(bigtime_t delay);
 			bool				IsLooping() const { return fLooping; }
 
 			// Sound.
@@ -148,6 +153,7 @@ public:
 			BString				HardwareDecoderNote();
 			BString				AudioDecoderName();
 			const TrackInfo&	VideoTrack() const { return fVideoTrack; }
+			VideoFramePtr		DisplayedFrame();
 			VideoFramePtr		CoverArt() const { return fCoverFrame; }
 
 			// About the file.
@@ -199,6 +205,7 @@ private:
 			void				_RequestSeekLocked(bigtime_t time,
 									bool accurate, int direction);
 			void				_UpdateClocksLocked();
+			void				_EndLoopPrerollLocked();
 			bool				_IsScanRate(double rate) const;
 			void				_DecodeCoverArt(AVStream* stream);
 			int					_ChooseAudioStream();
@@ -233,6 +240,7 @@ private:
 			std::atomic<bool>	fCaptionsFound;
 			std::atomic<bool>	fCaptionsEnabled;
 			VideoFramePtr		fCoverFrame;
+			VideoFramePtr		fDisplayedFrame;
 
 			// Queues and decoders
 			PacketQueue			fVideoQueue;
@@ -270,6 +278,10 @@ private:
 			double				fRate;
 			bool				fScanning;
 			bool				fLooping;
+			LoopRange			fLoopRange;
+			bool				fLoopPreroll = false;
+			bigtime_t			fAudioDelay = 0;
+			std::atomic<bigtime_t> fSubtitleDelay{0};
 			bool				fSeekRequested;
 			bigtime_t			fSeekTarget;
 			bool				fSeekAccurate;

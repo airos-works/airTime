@@ -12,6 +12,21 @@
 namespace airtime {
 
 enum {
+	// Per-file playback and stills
+	kMsgPreview				= 'prvw',
+	kMsgMarkLoop			= 'mkab',
+	kMsgClearLoop			= 'clab',
+	kMsgAudioEarlier		= 'aear',
+	kMsgAudioLater			= 'alat',
+	kMsgAudioReset			= 'arst',
+	kMsgSubtitleEarlier		= 'sear',
+	kMsgSubtitleLater		= 'slat',
+	kMsgSubtitleReset		= 'srst',
+	kMsgRememberPlayback	= 'rmbp',
+	kMsgSaveFrame			= 'svfr',
+	kMsgEditFrame			= 'edfr',
+	kMsgFrameSaved			= 'frsv',
+
 	// Transport
 	kMsgTogglePlay			= 'tply',
 	kMsgPlay				= 'play',

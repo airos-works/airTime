@@ -160,6 +160,27 @@ Install with `pkgman install <file>`, or copy the file into `/boot/system/packag
   (Playback ▸ Playback Speed, or [ and ]).
 * **Seeking** anywhere by dragging the playhead, to a typed time
   (Playback ▸ Go to Time…, ⌘G), by chapter, or a frame at a time.
+* **Seek previews** appear above the timeline in the window and in full
+  screen. Hover to look ahead without interrupting playback, or drag to
+  scrub. The time follows the pointer. A nearby key frame appears first
+  and a background decoder refines the picture when the pointer rests.
+  Release to seek to the chosen time.
+* **Save Frame** (P) writes a PNG to `~/Pictures/airTime` at the movie's
+  resolution, without subtitles, messages or controls. Shift+P saves the
+  same picture and opens it in airShot for markup. The PNG stays available
+  even if airShot is missing.
+* **Audio and subtitle timing** can be adjusted independently in steps of
+  0.1 seconds. Positive delays play the sound or show the subtitles later.
+  The Audio and Subtitles menus each show the current offset and offer a
+  reset. The limits are ±5 seconds for audio and ±10 seconds for subtitles.
+* **Remember Position and Delays** in Playback saves the last position and
+  offsets when a movie closes or is replaced. It keeps up to 500 files in
+  the user's airTime settings. Turning it off clears the history. Completed
+  movies start over, `--start` overrides resume, and Quick Look leaves the
+  history alone.
+* **Repeat a section** by pressing B at its start and again at its end.
+  The timeline marks the section. Press B a third time to clear it, or
+  Shift+B to cancel at any point. Each movie opens without loop points.
 * **Full screen** (⌘F, F, or a double click) on the monitor the window is on,
   with a floating controller that hides when the mouse rests.
 * **Skip Intro and Skip Credits**: for a television episode, a button in the
@@ -195,6 +216,10 @@ Install with `pkgman install <file>`, or copy the file into `/boot/system/packag
 | ↑ ↓ | Volume |
 | J K L | Reverse, pause, forward — again for faster |
 | [ ] \ | Slower, faster, normal speed |
+| G / H | Audio earlier / later by 0.1 seconds |
+| V / N | Subtitles earlier / later by 0.1 seconds |
+| B / Shift+B | Set A, set B, clear / cancel A–B repeat |
+| P / Shift+P | Save frame / save and open in airShot |
 | F, Esc | Full screen, leave it |
 | S, A, C | Next subtitle track, next audio track, captions |
 | M | Mute |
@@ -280,7 +305,9 @@ Without them, everything plays in software.
 
 ## Testing
 
-* `make check-host` runs the engine tests on Linux (time and language
+* `make check-host` runs the engine tests on Linux (resume and delay limits,
+  loop points, independent frame decoding with the `multi.mkv` test movie,
+  time and language
   helpers, ASS markup, subtitle files in other encodings, SPS parsing,
   caption extraction and decoding, the ten-bit scaler against swscale,
   recognising episodes from file names and reading the intro databases'

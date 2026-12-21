@@ -512,6 +512,14 @@ ControlBar::_DrawButton(part which, glyph_kind glyph, bool prominent)
 
 
 void
+ControlBar::SetLoopRange(LoopRange range)
+{
+	fLoopRange = range;
+	Invalidate(fTimelineHit);
+}
+
+
+void
 ControlBar::_DrawTimeline()
 {
 	bigtime_t shown = fPressed == PART_TIMELINE ? fDragTime : fPosition;
@@ -537,6 +545,19 @@ ControlBar::_DrawTimeline()
 	}
 
 	if (fHasMedia && fDuration > 0) {
+		if (fLoopRange.start >= 0) {
+			PushState();
+			SetHighColor(fHud ? look::color(255, 194, 78) : look::color(148, 74, 0));
+			SetPenSize(2);
+			float a = roundf(_TimelineX(fLoopRange.start));
+			float b = roundf(_TimelineX(fLoopRange.end));
+			StrokeLine(BPoint(a, fTrack.top - 2), BPoint(a, fTrack.bottom));
+			if (fLoopRange.Active()) {
+				StrokeLine(BPoint(a, fTrack.top), BPoint(b, fTrack.top));
+				StrokeLine(BPoint(b, fTrack.top - 2), BPoint(b, fTrack.bottom));
+			}
+			PopState();
+		}
 		button_state state = fPressed == PART_TIMELINE ? BUTTON_PRESSED
 			: fHover == PART_TIMELINE ? BUTTON_HOVER : BUTTON_NORMAL;
 		look::playhead(this, BPoint(roundf(x) + 0.5f, fTrack.bottom - 1),
@@ -671,6 +692,19 @@ ControlBar::_InvalidatePart(part which)
 
 
 void
+ControlBar::_Preview(float x, bool show)
+{
+	if (!fHasMedia || !fHasVideo || fDuration <= 0)
+		return;
+	BMessage preview(kMsgPreview);
+	preview.AddBool("hud", fHud);
+	preview.AddFloat("x", x);
+	preview.AddInt64("time", show ? _TimeAt(x) : -1);
+	_Send(&preview);
+}
+
+
+void
 ControlBar::MouseDown(BPoint where)
 {
 	if (fHud) {
@@ -715,6 +749,7 @@ ControlBar::MouseDown(BPoint where)
 		case PART_TIMELINE:
 		{
 			fDragTime = _TimeAt(where.x);
+			_Preview(where.x, true);
 			BMessage message(kMsgSeekTo);
 			message.AddInt64("time", fDragTime);
 			message.AddBool("final", false);
@@ -758,6 +793,7 @@ ControlBar::MouseMoved(BPoint where, uint32 transit,
 		bigtime_t time = _TimeAt(where.x);
 		if (time != fDragTime) {
 			fDragTime = time;
+			_Preview(where.x, true);
 			Invalidate(fTimelineHit);
 			Invalidate(fLCD.InsetByCopy(-2, -2));
 			bigtime_t now = system_time();
@@ -789,6 +825,8 @@ ControlBar::MouseMoved(BPoint where, uint32 transit,
 
 	part hover = transit == B_EXITED_VIEW || transit == B_OUTSIDE_VIEW
 		? PART_NONE : _PartAt(where);
+	if (hover == PART_TIMELINE || fHover == PART_TIMELINE)
+		_Preview(where.x, hover == PART_TIMELINE);
 	if (hover != fHover) {
 		part old = fHover;
 		fHover = hover;
@@ -813,6 +851,7 @@ ControlBar::MouseUp(BPoint where)
 			BMessage message(kMsgSeekTo);
 			message.AddInt64("time", fDragTime);
 			message.AddBool("final", true);
+			_Preview(where.x, false);
 			_Send(&message);
 			// Until the player reports it, show where the user let go.
 			fPosition = fDragTime;

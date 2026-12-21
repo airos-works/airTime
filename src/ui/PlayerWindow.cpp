@@ -32,12 +32,14 @@
 #include "AppInfo.h"
 #include "ControlBar.h"
 #include "DirectRescue.h"
+#include "FrameExport.h"
 #include "GoToTimeWindow.h"
 #include "InspectorWindow.h"
 #include "Languages.h"
 #include "Messages.h"
 #include "Look.h"
 #include "Screens.h"
+#include "SeekPreview.h"
 #include "Settings.h"
 #include "SkipLookup.h"
 #include "TopBar.h"
@@ -244,6 +246,8 @@ PlayerWindow::PlayerWindow(BRect frame)
 		frameBounds.right - kBorder, frameBounds.bottom - controlsHeight),
 		BMessenger(this));
 	fFrame->AddChild(fVideo);
+	fPreview = new SeekPreview(fVideo);
+	fVideo->AddChild(fPreview);
 	fControls = new ControlBar(BRect(0, frameBounds.bottom - controlsHeight
 		+ 1, frameBounds.right, frameBounds.bottom), false, BMessenger(this));
 	fFrame->AddChild(fControls);
@@ -282,6 +286,10 @@ PlayerWindow::PlayerWindow(BRect frame)
 PlayerWindow::~PlayerWindow()
 {
 	delete fPulseRunner;
+	_RememberPlayback();
+	fPreview->Reset();
+	if (fExportThread.joinable())
+		fExportThread.join();
 	if (fAskedForPerformance)
 		ask_for_performance(false);
 	// Stop every thread before the views they draw into go away.
@@ -312,6 +320,15 @@ PlayerWindow::OpenFile(const entry_ref& ref, bool play, BString* error)
 		return B_ENTRY_NOT_FOUND;
 	}
 
+	_RememberPlayback();
+	fPreview->Reset();
+	fLoopRange = LoopRange();
+	fControls->SetLoopRange(fLoopRange);
+	fHud->SetLoopRange(fLoopRange);
+	fScrubbing = false;
+	bigtime_t start = fSeekOnOpen;
+	fSeekOnOpen = -1;
+
 	// Full screen stays, for a film opened from its top bar, unless the new
 	// one has no moving picture (below).
 	fPlayer->SetVideoSink(NULL);
@@ -327,7 +344,10 @@ PlayerWindow::OpenFile(const entry_ref& ref, bool play, BString* error)
 	// The view first, so that the first picture has somewhere to go.
 	fVideo->SetPlayer(fPlayer);
 	fPlayer->SetVideoSink(fVideo);
-	status_t status = fPlayer->Open(path.Path(), error);
+	fMemory = fHistory.Load(path.Path());
+	if (!settings().rememberPlayback)
+		fMemory = {};
+	status_t status = fPlayer->Open(path.Path(), error, fMemory);
 	fHasFile = status == B_OK;
 	fLastSubtitleTrack = -1;
 	fLastCaptions = false;
@@ -409,10 +429,10 @@ PlayerWindow::OpenFile(const entry_ref& ref, bool play, BString* error)
 		_ResizeToVideo(1.0f);
 	_ApplySizeLimits();
 
-	if (fSeekOnOpen > 0) {
-		fPlayer->Seek(fSeekOnOpen, true);
-		fSeekOnOpen = -1;
-	}
+	if (start < 0)
+		start = PlaybackMemory::Resume(fMemory.position, fPlayer->Duration(), false);
+	if (start > 0)
+		fPlayer->Seek(start, true);
 	if (play)
 		fPlayer->Play();
 	// The controls stay a moment before they go for the picture.
@@ -510,6 +530,9 @@ PlayerWindow::_BuildMenus()
 	fFileMenu->AddSeparatorItem();
 	fFileMenu->AddItem(item("Add Subtitle File…", kMsgAddSubtitleFile, 'O',
 		B_SHIFT_KEY));
+	fFileMenu->AddItem(item("Save Frame", kMsgSaveFrame, 'P'));
+	fFileMenu->AddItem(item("Edit Frame in airShot", kMsgEditFrame, 'P', B_SHIFT_KEY));
+	fFileMenu->AddSeparatorItem();
 	fFileMenu->AddItem(item("Show in Tracker", kMsgShowInTracker));
 	fFileMenu->AddItem(item("Movie Inspector", kMsgShowInspector, 'I'));
 	fFileMenu->AddSeparatorItem();
@@ -579,6 +602,9 @@ PlayerWindow::_BuildMenus()
 	fPlaybackMenu->AddItem(fSpeedMenu);
 	fPlaybackMenu->AddSeparatorItem();
 	fPlaybackMenu->AddItem(item("Loop", kMsgToggleLoop, 'L'));
+	fPlaybackMenu->AddItem(item("Set Loop Start (A)", kMsgMarkLoop, 'B'));
+	fPlaybackMenu->AddSeparatorItem();
+	fPlaybackMenu->AddItem(item("Remember Position and Delays", kMsgRememberPlayback));
 	fPlaybackMenu->AddItem(item("Offer to Skip Intros and Credits",
 		kMsgToggleSkipLookup));
 	fMenuBar->AddItem(fPlaybackMenu);
@@ -648,6 +674,7 @@ PlayerWindow::_BuildTrackMenus()
 	BMenuItem* mute = item("Mute", kMsgToggleMute, 'M', B_SHIFT_KEY);
 	mute->SetMarked(settings().muted);
 	fAudioMenu->AddItem(mute);
+	fAudioMenu->AddItem(_DelayMenu(true));
 
 	// Subtitles
 	while (BMenuItem* old = fSubtitleMenu->RemoveItem((int32)0))
@@ -675,6 +702,7 @@ PlayerWindow::_BuildTrackMenus()
 	fSubtitleMenu->AddItem(captions);
 	fSubtitleMenu->AddSeparatorItem();
 	fSubtitleMenu->AddItem(item("Add Subtitle File…", kMsgAddSubtitleFile));
+	fSubtitleMenu->AddItem(_DelayMenu(false));
 }
 
 
@@ -766,6 +794,15 @@ PlayerWindow::_UpdateMenus()
 		BMessage* message = menuItem->Message();
 		if (message != NULL) {
 			menuItem->SetEnabled(open);
+			if (message->what == kMsgMarkLoop) {
+				menuItem->SetLabel(fLoopRange.start < 0 ? "Set Loop Start (A)"
+					: fLoopRange.Active() ? "Clear A–B Loop" : "Set Loop End (B)");
+				menuItem->SetEnabled(open && fPlayer->Duration() > 0);
+			}
+			if (message->what == kMsgRememberPlayback) {
+				menuItem->SetEnabled(true);
+				menuItem->SetMarked(settings().rememberPlayback);
+			}
 			if (message->what == kMsgToggleLoop)
 				menuItem->SetMarked(fPlayer->IsLooping());
 			if (message->what == kMsgToggleSkipLookup) {
@@ -791,6 +828,9 @@ PlayerWindow::_UpdateMenus()
 	}
 	for (int32 i = 0; BMenuItem* menuItem = fFileMenu->ItemAt(i); i++) {
 		BMessage* message = menuItem->Message();
+		if (message != NULL && (message->what == kMsgSaveFrame
+				|| message->what == kMsgEditFrame))
+			menuItem->SetEnabled(video && !fExportThread.joinable());
 		if (message != NULL && (message->what == kMsgAddSubtitleFile
 				|| message->what == kMsgShowInTracker
 				|| message->what == kMsgShowInspector)) {
@@ -869,6 +909,16 @@ PlayerWindow::_ShowContextMenu(BPoint where)
 	}
 	menu->AddItem(speed);
 	menu->AddSeparatorItem();
+	menu->AddItem(_DelayMenu(true));
+	menu->AddItem(_DelayMenu(false));
+	if (fHasFile && fPlayer->Duration() > 0) {
+		menu->AddItem(item(fLoopRange.start < 0 ? "Set Loop Start (A)"
+			: fLoopRange.Active() ? "Clear A–B Loop" : "Set Loop End (B)", kMsgMarkLoop));
+	}
+	if (fPlayer->HasMovingVideo() && !fExportThread.joinable()) {
+		menu->AddItem(item("Save Frame", kMsgSaveFrame));
+		menu->AddItem(item("Edit Frame in airShot", kMsgEditFrame));
+	}
 	menu->AddItem(item("Movie Inspector", kMsgShowInspector));
 
 	menu->SetTargetForItems(this);
@@ -977,6 +1027,7 @@ PlayerWindow::_SetMobileView(bool mobile)
 void
 PlayerWindow::_Layout()
 {
+	fPreview->Dismiss();
 	BRect bounds = Bounds();
 	float menuHeight = _MenuHeight();
 	fFrame->MoveTo(0, menuHeight);
@@ -1247,6 +1298,7 @@ PlayerWindow::_ShowHud(bool show)
 		fVideo->SetCovered(fTopBar->Frame().bottom, fHud->Frame().top);
 		be_app->ShowCursor();
 	} else {
+		fPreview->Dismiss();
 		fHud->Hide();
 		fTopBar->Hide();
 		fVideo->SetCovered(-1, -1);
@@ -1302,6 +1354,7 @@ PlayerWindow::_Pulse()
 		_UpdateControls();
 
 	bigtime_t now = system_time();
+	fVideo->ExpireMessage(now);
 
 	// AIRTIME_KILL_DIRECT_DAEMON=<seconds>: end the frame buffer access the
 	// way the app_server's timeout does, to try what follows.
@@ -1490,6 +1543,101 @@ PlayerWindow::_ShowMessage(const char* format, ...)
 
 
 // #pragma mark - actions
+
+
+void
+PlayerWindow::_RememberPlayback()
+{
+	if (!fHasFile || !settings().rememberPlayback)
+		return;
+	fMemory.position = PlaybackMemory::Resume(fPlayer->Position(),
+		fPlayer->Duration(), fPlayer->AtEnd());
+	fHistory.Save(fMemory);
+}
+
+
+BMenu*
+PlayerWindow::_DelayMenu(bool audio)
+{
+	BString label;
+	label.SetToFormat("%s Delay (%+.1f s)", audio ? "Audio" : "Subtitle",
+		(audio ? fMemory.audio : fMemory.subtitles) / 1e6);
+	BMenu* menu = new BMenu(label.String());
+	menu->AddItem(item("Earlier by 0.1 s",
+		audio ? kMsgAudioEarlier : kMsgSubtitleEarlier));
+	menu->AddItem(item("Later by 0.1 s",
+		audio ? kMsgAudioLater : kMsgSubtitleLater));
+	menu->AddItem(item("Reset Delay", audio ? kMsgAudioReset : kMsgSubtitleReset));
+	menu->SetEnabled(fHasFile && fPlayer->HasMovingVideo()
+		&& (audio ? fPlayer->HasAudio() : !fPlayer->SubtitleTracks().empty()
+			|| fPlayer->HasCaptions()));
+	return menu;
+}
+
+
+void
+PlayerWindow::_ChangeDelay(uint32 what)
+{
+	bool audio = what == kMsgAudioEarlier || what == kMsgAudioLater
+		|| what == kMsgAudioReset;
+	if (!fHasFile || !fPlayer->HasMovingVideo() || (audio && !fPlayer->HasAudio()))
+		return;
+	if (!audio && fPlayer->SubtitleTracks().empty() && !fPlayer->HasCaptions())
+		return;
+	bigtime_t& delay = audio ? fMemory.audio : fMemory.subtitles;
+	if (what == kMsgAudioEarlier || what == kMsgSubtitleEarlier)
+		delay -= PlaybackMemory::kStep;
+	else if (what == kMsgAudioLater || what == kMsgSubtitleLater)
+		delay += PlaybackMemory::kStep;
+	else
+		delay = 0;
+	fMemory.Clamp();
+	if (audio)
+		fPlayer->SetAudioDelay(delay);
+	else
+		fPlayer->SetSubtitleDelay(delay);
+	_ShowMessage("%s delay %+.1f s", audio ? "Audio" : "Subtitle", delay / 1e6);
+}
+
+
+void
+PlayerWindow::_MarkLoop(bool clear)
+{
+	if (!fHasFile || fPlayer->Duration() <= 0)
+		return;
+	if (clear)
+		fLoopRange = LoopRange();
+	else if (!fLoopRange.Mark(fPlayer->Position())) {
+		_ShowMessage("Choose an end after A");
+		return;
+	}
+	fPlayer->SetLoopRange(fLoopRange);
+	fControls->SetLoopRange(fLoopRange);
+	fHud->SetLoopRange(fLoopRange);
+	if (fLoopRange.Active())
+		_ShowMessage("Loop %s – %s", format_time(fLoopRange.start, true).String(),
+			format_time(fLoopRange.end, true).String());
+	else if (fLoopRange.start >= 0)
+		_ShowMessage("Loop start %s", format_time(fLoopRange.start, true).String());
+	else
+		_ShowMessage("A–B loop cleared");
+}
+
+
+void
+PlayerWindow::_SaveFrame(bool edit)
+{
+	if (!fHasFile || !fPlayer->HasMovingVideo() || fExportThread.joinable())
+		return;
+	VideoFramePtr frame = fPlayer->DisplayedFrame();
+	if (!frame) {
+		_ShowMessage("No frame available yet");
+		return;
+	}
+	fExportThread = std::thread(export_frame, frame, fPlayer->Path(),
+		fPlayer->VideoTrack().stream, fPlayer->VideoWidth(), fPlayer->VideoHeight(),
+		edit, BMessenger(this));
+}
 
 
 void
@@ -1960,6 +2108,8 @@ PlayerWindow::WindowActivated(bool active)
 	BWindow::WindowActivated(active);
 	if (active)
 		fVideo->MakeFocus(true);
+	else
+		fPreview->Dismiss();
 }
 
 
@@ -2003,6 +2153,55 @@ PlayerWindow::MessageReceived(BMessage* message)
 			alert->Go(NULL);
 			break;
 		}
+
+		case kMsgPreview:
+		{
+			bigtime_t time = message->GetInt64("time", -1);
+			bool hud = message->GetBool("hud", false);
+			if (time < 0 || !fHasFile || !fPlayer->HasMovingVideo()
+				|| hud != (fFullScreen || fMobile) || (hud && !fHudShown)) {
+				fPreview->Dismiss();
+				break;
+			}
+			float x = message->GetFloat("x", 0)
+				+ (hud ? fHud->Frame().left : -fVideo->Frame().left);
+			float bottom = hud ? fHud->Frame().top - 8 : fVideo->Bounds().bottom - 6;
+			fPreview->Preview(fPlayer->Path(), fPlayer->VideoTrack().stream,
+				fPlayer->DisplayAspect(), time, x, bottom);
+			break;
+		}
+		case kMsgMarkLoop:
+		case kMsgClearLoop:
+			_MarkLoop(message->what == kMsgClearLoop);
+			break;
+		case kMsgRememberPlayback:
+			settings().rememberPlayback = !settings().rememberPlayback;
+			if (!settings().rememberPlayback)
+				PlaybackHistory::Clear();
+			settings().Save();
+			break;
+		case kMsgAudioEarlier:
+		case kMsgAudioLater:
+		case kMsgAudioReset:
+		case kMsgSubtitleEarlier:
+		case kMsgSubtitleLater:
+		case kMsgSubtitleReset:
+			_ChangeDelay(message->what);
+			break;
+		case kMsgSaveFrame:
+		case kMsgEditFrame:
+			_SaveFrame(message->what == kMsgEditFrame);
+			break;
+		case kMsgFrameSaved:
+			if (fExportThread.joinable())
+				fExportThread.join();
+			if (message->GetInt32("status", B_ERROR) != B_OK)
+				_ShowMessage("Could not save the frame");
+			else if (!message->GetBool("opened", true))
+				_ShowMessage("airShot unavailable. Saved in Pictures/airTime");
+			else
+				_ShowMessage("Saved in Pictures/airTime");
+			break;
 
 		case kMsgTogglePlay:
 			if (fHasFile) {
@@ -2394,6 +2593,10 @@ PlayerWindow::MessageReceived(BMessage* message)
 				"C\tClosed captions on / off\n"
 				"M\tMute\n"
 				"Page Up / Down\tPrevious / next chapter\n"
+				"G / H\tAudio earlier / later\n"
+				"V / N\tSubtitles earlier / later\n"
+				"B\tSet A, set B, clear loop (Shift+B cancels)\n"
+				"P\tSave frame (Shift+P opens it in airShot)\n"
 				"I\tMovie Inspector\n\n"
 				"Hold the fast forward or rewind button to scan, faster the "
 				"longer it is held; click it to keep scanning.",

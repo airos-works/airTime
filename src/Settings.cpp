@@ -73,6 +73,7 @@ Settings::Load()
 	message.FindBool("snap to aspect", &snapToAspect);
 	message.FindBool("device pixels", &devicePixels);
 	message.FindBool("auto play", &autoPlay);
+	rememberPlayback = message.GetBool("remember playback", true);
 	// Find*() zeroes what it does not find: new settings need a default.
 	skipLookup = message.GetBool("skip lookup", true);
 	message.FindInt32("time display", &timeDisplay);
@@ -98,6 +99,7 @@ Settings::Save() const
 	message.AddBool("snap to aspect", snapToAspect);
 	message.AddBool("device pixels", devicePixels);
 	message.AddBool("auto play", autoPlay);
+	message.AddBool("remember playback", rememberPlayback);
 	message.AddBool("skip lookup", skipLookup);
 	message.AddInt32("time display", timeDisplay);
 	message.AddString("audio language", audioLanguage);

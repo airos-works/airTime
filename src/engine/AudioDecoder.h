@@ -37,7 +37,8 @@ public:
 
 			void				SetSpeed(double speed);
 			// Samples of the serial before the time are dropped.
-			void				SetTrim(int serial, bigtime_t time);
+			void				SetTrim(int serial, bigtime_t time,
+									bigtime_t delay);
 			// Whether the first packets it gets are those from the
 			// beginning of the file (true until set otherwise).
 			void				SetStartsAtBeginning(bool atBeginning)
@@ -92,6 +93,8 @@ private:
 			mutable std::mutex	fStateLock;
 			int					fTrimSerial;
 			bigtime_t			fTrimTime;
+			bigtime_t			fTrimDelay = 0;
+			bigtime_t			fDelay = 0;	// current serial, decoder thread only
 			int					fFinishedSerial;
 };
 
