@@ -31,6 +31,7 @@
 
 #include "AppInfo.h"
 #include "ControlBar.h"
+#include "Compositing.h"
 #include "DirectRescue.h"
 #include "FrameExport.h"
 #include "GoToTimeWindow.h"
@@ -60,6 +61,9 @@ static const uint32 kDirectDevicePixels = 0x00000400;
 static uint32
 device_pixels_flag()
 {
+	// VideoView draws at the density through the window's own buffer then.
+	if (airtime::composited_desktop())
+		return 0;
 	return airtime::settings().devicePixels
 		&& getenv("AIRTIME_NO_DEVICE_PIXELS") == NULL ? kDirectDevicePixels : 0;
 }
@@ -195,7 +199,8 @@ static property_info sProperties[] = {
 PlayerWindow::PlayerWindow(BRect frame)
 	:
 	BDirectWindow(frame, "airTime", B_TITLED_WINDOW_LOOK, B_NORMAL_WINDOW_FEEL,
-		B_ASYNCHRONOUS_CONTROLS | device_pixels_flag()),
+		B_ASYNCHRONOUS_CONTROLS | device_pixels_flag()
+			| (composited_desktop() ? kNoDirectConnection : 0)),
 	fPlayer(NULL),
 	fHasFile(false),
 	fSeekOnOpen(-1),
@@ -2491,6 +2496,7 @@ PlayerWindow::MessageReceived(BMessage* message)
 			settings().devicePixels = !settings().devicePixels;
 			settings().Save();
 			_ApplyDevicePixels();
+			fVideo->Refresh();
 			break;
 		case kMsgToggleHardware:
 			settings().hardwareDecoding = !settings().hardwareDecoding

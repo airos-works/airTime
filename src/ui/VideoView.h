@@ -89,6 +89,9 @@ private:
 			static void			_DeviceRect(BRect rect, BPoint origin,
 									float scale, int* left, int* top,
 									int* width, int* height);
+			static void			_PictureSize(BRect rect, int* width,
+									int* height);
+			void				_DrawPicture(BBitmap* bitmap, BRect rect);
 			BRect				_VideoRectFor(BRect bounds) const;
 			bool				_Compose(const VideoFramePtr& frame,
 									int index, int width, int height);

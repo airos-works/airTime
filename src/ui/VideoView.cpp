@@ -20,8 +20,10 @@
 #include <Screen.h>
 #include <Window.h>
 
+#include "Compositing.h"
 #include "Messages.h"
 #include "Look.h"
+#include "Settings.h"
 
 
 // What an app_server that keeps direct windows connected at a higher
@@ -431,7 +433,9 @@ VideoView::DisplayFrame(const VideoFramePtr& frame)
 	// Drawn into the frame buffer at a higher density, the picture is made
 	// at that density: a film keeps the detail the screen can show.
 	float scale = _DirectScale();
-	if (scale != 1.0f) {
+	if (composited_desktop())
+		_PictureSize(rect, &width, &height);
+	else if (scale != 1.0f) {
 		int left, top;
 		_DeviceRect(rect, BPoint(0, 0), scale, &left, &top, &width, &height);
 	}
@@ -457,14 +461,15 @@ VideoView::DisplayFrame(const VideoFramePtr& frame)
 	bigtime_t composed = system_time();
 	fComposeTime = (fComposeTime * 15 + (composed - start)) / 16;
 
-	if (!sNoVsync) {
+	if (!sNoVsync && !composited_desktop()) {
 		// The display scans the frame buffer while a direct picture is
 		// written into it: the top of the screen shows the new picture and
 		// the bottom the old, a tear line marching down the screen. The
 		// driver releases a semaphore at the vertical blank; waiting for it
 		// puts the copy right after the blank, ahead of the scan, and the
 		// picture changes whole. Where there is no semaphore this returns
-		// at once and the copy is as torn as before.
+		// at once and the copy is as torn as before. A compositor waits for
+		// the blank itself; waiting here too would show every picture late.
 		BScreen screen(Window());
 		if (screen.IsValid())
 			screen.WaitForRetrace(30000);
@@ -488,20 +493,48 @@ VideoView::DisplayFrame(const VideoFramePtr& frame)
 	if (LockLooperWithTimeout(40000) != B_OK)
 		return false;
 	bigtime_t locked = system_time();
-	BRect now = VideoFrame();
-	if (now == rect && scale == 1.0f)
-		DrawBitmap(fBitmaps[next], rect.LeftTop());
-	else {
-		// Resized while this one was made: stretch it, the next fits.
-		DrawBitmap(fBitmaps[next], fBitmaps[next]->Bounds(), now,
-			B_FILTER_BITMAP_BILINEAR);
-	}
-	Sync();
+	// Resized while this one was made, it is stretched; the next fits.
+	_DrawPicture(fBitmaps[next], VideoFrame());
 	fCurrent = next;
 	fDirty = false;
 	UnlockLooper();
 	fDrawTime = (fDrawTime * 15 + (system_time() - locked)) / 16;
 	return true;
+}
+
+
+/*!	The pixels to make a picture for \a rect of the view with. On a composited
+	desktop that is the screen's density, unless View ▸ Draw at Screen Density
+	is off. Where the window is decides whether a fraction of a pixel counts;
+	the picture has it, and the view's edge clips it. */
+void
+VideoView::_PictureSize(BRect rect, int* width, int* height)
+{
+	float scale = composited_desktop() && settings().devicePixels
+		? desktop_scale() : 1.0f;
+	*width = (int)ceilf((rect.IntegerWidth() + 1) * scale - 0.001f);
+	*height = (int)ceilf((rect.IntegerHeight() + 1) * scale - 0.001f);
+}
+
+
+/*!	Called with the window locked; returns once the app_server has drawn, so
+	that the bitmap can be used for another picture. */
+void
+VideoView::_DrawPicture(BBitmap* bitmap, BRect rect)
+{
+	BRect bounds = bitmap->Bounds();
+	int width, height;
+	_PictureSize(rect, &width, &height);
+	bool fits = bounds.IntegerWidth() + 1 == width
+		&& bounds.IntegerHeight() + 1 == height;
+	if (!fits)
+		DrawBitmap(bitmap, bounds, rect, B_FILTER_BITMAP_BILINEAR);
+	else if (composited_desktop()
+		&& (settings().devicePixels || desktop_scale() == 1.0f)) {
+		// one to one, which the app_server can have the GPU do
+		DrawBitmap(bitmap, bounds, rect, kDevicePixelBitmap);
+	} else
+		DrawBitmap(bitmap, rect.LeftTop());
 }
 
 
@@ -811,10 +844,10 @@ VideoView::Draw(BRect updateRect)
 	if (fDirty && !presenterDraws && fLastFrame.get() != NULL
 		&& fRenderLock.try_lock()) {
 		int next = fCurrent ^ 1;
-		if (_Compose(fLastFrame, next, rect.IntegerWidth() + 1,
-				rect.IntegerHeight() + 1)) {
+		int width, height;
+		_PictureSize(rect, &width, &height);
+		if (_Compose(fLastFrame, next, width, height))
 			fCurrent = next;
-		}
 		fDirty = false;
 		fRenderLock.unlock();
 	}
@@ -824,11 +857,7 @@ VideoView::Draw(BRect updateRect)
 		FillRect(rect);
 		return;
 	}
-	BRect bounds = bitmap->Bounds();
-	if (bounds.Width() == rect.Width() && bounds.Height() == rect.Height())
-		DrawBitmap(bitmap, rect.LeftTop());
-	else
-		DrawBitmap(bitmap, bounds, rect, B_FILTER_BITMAP_BILINEAR);
+	_DrawPicture(bitmap, rect);
 }
 
 
