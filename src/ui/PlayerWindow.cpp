@@ -48,6 +48,9 @@
 #include "SkipLookup.h"
 #include "TopBar.h"
 #include "VideoView.h"
+#if __has_include(<SceneView.h>)
+#	include "PanoramaWindow.h"
+#endif
 
 
 // Stay connected to the frame buffer on a desktop drawn at a higher density,
@@ -600,6 +603,10 @@ PlayerWindow::_BuildMenus()
 	fFileMenu->AddSeparatorItem();
 	fFileMenu->AddItem(item("Add Subtitle File…", kMsgAddSubtitleFile, 'O',
 		B_SHIFT_KEY));
+#if __has_include(<SceneView.h>)
+	if (BScene3D::SceneView::Available())
+		fFileMenu->AddItem(item("View 360° Frame" B_UTF8_ELLIPSIS, '360v', 'J'));
+#endif
 	fFileMenu->AddItem(item("Save Frame", kMsgSaveFrame, 'P'));
 	fFileMenu->AddItem(item("Edit Frame in airShot", kMsgEditFrame, 'P', B_SHIFT_KEY));
 	fFileMenu->AddSeparatorItem();
@@ -911,6 +918,8 @@ PlayerWindow::_UpdateMenus()
 	}
 	for (int32 i = 0; BMenuItem* menuItem = fFileMenu->ItemAt(i); i++) {
 		BMessage* message = menuItem->Message();
+		if (message != NULL && message->what == '360v')
+			menuItem->SetEnabled(video);
 		if (message != NULL && (message->what == kMsgSaveFrame
 				|| message->what == kMsgEditFrame))
 			menuItem->SetEnabled(video && !fExportThread.joinable());
@@ -2273,6 +2282,17 @@ PlayerWindow::MessageReceived(BMessage* message)
 		case kMsgSubtitleReset:
 			_ChangeDelay(message->what);
 			break;
+#if __has_include(<SceneView.h>)
+		case '360v':
+		{
+			VideoFramePtr frame = fHasFile ? fPlayer->DisplayedFrame() : VideoFramePtr();
+			if (frame)
+				(new PanoramaWindow(frame, Frame()))->Show();
+			else
+				_ShowMessage("No frame available yet");
+			break;
+		}
+#endif
 		case kMsgSaveFrame:
 		case kMsgEditFrame:
 			_SaveFrame(message->what == kMsgEditFrame);

@@ -27,6 +27,11 @@ Install with `pkgman install <file>`. Haiku SDK: x86_64 hrev60207-5102-gd198a595
   and program streams, Ogg, FLV, and the audio formats (MP3, AAC, FLAC,
   Opus, Vorbis, WAV, AIFF, AC-3, DTS…). Video: H.264, HEVC (8 and 10 bit),
   AV1, VP9, VP8, MPEG-2/4, ProRes, VC-1 and the rest of libavcodec.
+* **File → View 360° Frame…** opens the current picture as an interactive
+  panorama on air/OS with 3D scene support. It is designed for equirectangular
+  video. Drag to look around, use the wheel to zoom, or choose Reset view.
+  The viewer keeps that instant even if playback continues. The texture uses
+  at most 4096 × 2048 pixels from the decoded picture.
 * **View → Picture** switches between Original, Vivid, Black and White,
   High Contrast and Warm on air/OS with window effects enabled. The change
   fades in even on a paused frame and follows the video area into full screen.
