@@ -83,6 +83,7 @@ enum {
 	kMsgToggleHardware		= 'hwdc',
 	kMsgToggleTimeDisplay	= 'tdsp',
 	kMsgToggleSnap			= 'snap',
+	kMsgPictureMode			= 'pict',
 	kMsgToggleDevicePixels	= 'dpix',
 	kMsgShowInspector		= 'insp',
 	kMsgPulse				= 'puls',

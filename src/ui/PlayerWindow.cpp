@@ -28,6 +28,9 @@
 #include <Roster.h>
 #include <Screen.h>
 #include <WindowScreen.h>
+#if __has_include(<WindowEffects.h>)
+#	include <WindowEffects.h>
+#endif
 
 #include "AppInfo.h"
 #include "ControlBar.h"
@@ -523,6 +526,68 @@ item(const char* label, uint32 what, char shortcut = 0, uint32 modifiers = 0)
 }
 
 
+#if __has_include(<WindowEffects.h>)
+static const auto sSetEffects
+	= (decltype(&set_window_effects))dlsym(RTLD_DEFAULT, "set_window_effects");
+
+
+static window_color_matrix
+picture_color(int32 mode)
+{
+	switch (mode) {
+		case 1:
+			return window_color_matrix::Saturation(1.35f);
+		case 2:
+			return window_color_matrix::Saturation(0);
+		case 3:
+			return window_color_matrix::Contrast(1.18f);
+		case 4:
+		{
+			window_color_matrix warm;
+			warm.values[1][1] = 0.92f;
+			warm.values[2][2] = 0.74f;
+			return warm;
+		}
+		default:
+			return window_color_matrix();
+	}
+}
+#endif
+
+
+// Apply after decoding and scaling. The compositor owns the transition,
+// including when playback is paused. Saved and exported frames stay original.
+void
+PlayerWindow::_UpdatePicture(int32 mode, bool animate)
+{
+#if __has_include(<WindowEffects.h>)
+	if (fPictureMenu == NULL || mode < 0 || mode >= fPictureMenu->CountItems())
+		return;
+	bool video = fHasFile && fPlayer->HasVideo();
+	fPictureMenu->SetEnabled(video);
+	BRect frame = fVideo->Frame().OffsetByCopy(fFrame->Frame().LeftTop());
+	if (!video || !frame.IsValid()) {
+		if (fPictureFrame.IsValid())
+			sSetEffects(this, NULL, 0);
+		fPictureFrame = BRect();
+		return;
+	}
+	if (mode == fPictureMode && (mode == 0 || frame == fPictureFrame))
+		return;
+	window_effect effect;
+	effect.initialFrame = effect.frame = frame;
+	effect.initialColor = picture_color(fPictureMode);
+	effect.color = picture_color(mode);
+	effect.duration = animate ? 180000 : 0;
+	if (sSetEffects(this, &effect, 1) == B_OK) {
+		fPictureFrame = frame;
+		fPictureMode = mode;
+	}
+	fPictureMenu->ItemAt(fPictureMode)->SetMarked(true);
+#endif
+}
+
+
 void
 PlayerWindow::_BuildMenus()
 {
@@ -570,6 +635,19 @@ PlayerWindow::_BuildMenus()
 	fViewMenu->AddItem(item("Always on Top", kMsgToggleOnTop));
 	fViewMenu->AddItem(item("Draw at Screen Density", kMsgToggleDevicePixels));
 	fViewMenu->AddSeparatorItem();
+#if __has_include(<WindowEffects.h>)
+	if (sSetEffects && composited_desktop()) {
+		fPictureMenu = new BMenu("Picture");
+		fPictureMenu->SetRadioMode(true);
+		for (const char* label : {"Original", "Vivid", "Black and White", "High Contrast", "Warm"}) {
+			BMessage* message = new BMessage(kMsgPictureMode);
+			message->AddInt32("mode", fPictureMenu->CountItems());
+			fPictureMenu->AddItem(new BMenuItem(label, message));
+		}
+		fPictureMenu->ItemAt(0)->SetMarked(true);
+		fViewMenu->AddItem(fPictureMenu);
+	}
+#endif
 	fSubtitleSizeMenu = new BMenu("Subtitle Size");
 	const struct { const char* label; float scale; } kSizes[] = {
 		{"Small", 0.8f}, {"Medium", 1.0f}, {"Large", 1.25f},
@@ -1068,6 +1146,7 @@ PlayerWindow::_Layout()
 
 		fVideo->SetSkipButtonFloor(fHud->Frame().top);
 		fVideo->UpdateWindowOrigin();
+		_UpdatePicture(fPictureMode);
 		return;
 	}
 	fVideo->SetSkipButtonFloor(-1);
@@ -1089,6 +1168,7 @@ PlayerWindow::_Layout()
 	fVideo->MoveTo(video.LeftTop());
 	fVideo->ResizeTo(video.Width(), video.Height());
 	fVideo->UpdateWindowOrigin();
+	_UpdatePicture(fPictureMode);
 }
 
 
@@ -2491,6 +2571,9 @@ PlayerWindow::MessageReceived(BMessage* message)
 			settings().snapToAspect = !settings().snapToAspect;
 			if (settings().snapToAspect)
 				_SnapToAspect();
+			break;
+		case kMsgPictureMode:
+			_UpdatePicture(message->GetInt32("mode", 0), true);
 			break;
 		case kMsgToggleDevicePixels:
 			settings().devicePixels = !settings().devicePixels;

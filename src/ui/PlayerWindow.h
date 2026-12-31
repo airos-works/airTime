@@ -78,6 +78,7 @@ private:
 			void				_SetMobileView(bool mobile);
 			float				_TouchScale() const;
 			void				_Layout();
+			void				_UpdatePicture(int32 mode, bool animate = false);
 			float				_MenuHeight() const;
 			float				_ControlsHeight() const;
 			BRect				_ScreenFrame() const;
@@ -129,6 +130,9 @@ private:
 			BMenu*				fFileMenu;
 			BMenu*				fRecentMenu;
 			BMenu*				fViewMenu;
+			BMenu*				fPictureMenu = NULL;
+			int32				fPictureMode = 0;
+			BRect				fPictureFrame;
 			BMenu*				fPlaybackMenu;
 			BMenu*				fChapterMenu;
 			BMenu*				fSpeedMenu;

@@ -27,6 +27,11 @@ Install with `pkgman install <file>`, or copy the file into `/boot/system/packag
   and program streams, Ogg, FLV, and the audio formats (MP3, AAC, FLAC,
   Opus, Vorbis, WAV, AIFF, AC-3, DTS…). Video: H.264, HEVC (8 and 10 bit),
   AV1, VP9, VP8, MPEG-2/4, ProRes, VC-1 and the rest of libavcodec.
+* **View → Picture** switches between Original, Vivid, Black and White,
+  High Contrast and Warm on air/OS with window effects enabled. The change
+  fades in even on a paused frame and follows the video area into full screen.
+  It affects everything drawn there, including subtitles. Save Frame and
+  Edit Frame in airShot use the original picture.
 * **Hardware decoding** through the Media Kit's decoder add-ons, which airTime
   loads itself so that it can choose them and fall back to libavcodec when
   one refuses a stream:
